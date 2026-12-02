@@ -2,6 +2,8 @@
 
 import csv
 import json
+import math
+import re
 import time
 from datetime import datetime, timezone
 
@@ -9,6 +11,7 @@ import requests
 
 API_URL_TEMPLATE = "https://open.er-api.com/v6/latest/{base}"
 SOURCE = "https://www.exchangerate-api.com/"
+CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 
 def fetch_exchange_rates(base_currency: str, timeout: float = 10, retries: int = 3,
@@ -19,7 +22,16 @@ def fetch_exchange_rates(base_currency: str, timeout: float = 10, retries: int =
     `retries` times, waiting backoff, 2*backoff, 4*backoff, ... seconds.
     Other HTTP errors (for example 404) fail immediately.
     """
-    url = API_URL_TEMPLATE.format(base=base_currency.upper())
+    if not isinstance(base_currency, str) or not CURRENCY_RE.fullmatch(base_currency.strip().upper()):
+        raise ValueError("base_currency must be a three-letter ISO currency code")
+    if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be finite and greater than zero")
+    if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+        raise ValueError("retries must be a non-negative integer")
+    if not isinstance(backoff, (int, float)) or not math.isfinite(backoff) or backoff < 0:
+        raise ValueError("backoff must be finite and non-negative")
+
+    url = API_URL_TEMPLATE.format(base=base_currency.strip().upper())
     last_error = None
 
     for attempt in range(retries + 1):
@@ -42,9 +54,17 @@ def fetch_exchange_rates(base_currency: str, timeout: float = 10, retries: int =
     else:
         raise last_error
 
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError as error:
+        raise ValueError("API returned invalid JSON") from error
+    if not isinstance(data, dict):
+        raise ValueError("API returned an unexpected response shape")
     if data.get("result") != "success":
         raise ValueError(f"API returned an error: {data.get('error-type', 'unknown error')}")
+    rates = data.get("rates")
+    if not isinstance(rates, dict) or not rates:
+        raise ValueError("API response does not contain a valid rates table")
     return data
 
 
@@ -62,6 +82,8 @@ def filter_rates(data: dict, symbols: list) -> dict:
 
 def convert(amount: float, data: dict, target: str) -> float:
     """Converts an amount of the base currency into the target currency."""
+    if not math.isfinite(amount):
+        raise ValueError("amount must be finite")
     target = target.strip().upper()
     rates = data.get("rates", {})
     if target not in rates:
