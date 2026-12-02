@@ -61,6 +61,21 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(get.call_count, 1)
 
     @mock.patch("chorekit.rates.requests.get")
+    def test_invalid_currency_is_rejected_before_network(self, get):
+        for code in ("", "US", "USD/../../latest/EUR", "US1"):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                fetch_exchange_rates(code)
+        get.assert_not_called()
+
+    @mock.patch("chorekit.rates.requests.get")
+    def test_invalid_retry_settings_are_rejected(self, get):
+        with self.assertRaises(ValueError):
+            fetch_exchange_rates("USD", retries=-1)
+        with self.assertRaises(ValueError):
+            fetch_exchange_rates("USD", backoff=float("nan"))
+        get.assert_not_called()
+
+    @mock.patch("chorekit.rates.requests.get")
     def test_api_error_payload_raises_value_error(self, get):
         get.return_value = fake_response(payload={"result": "error", "error-type": "unsupported-code"})
         with self.assertRaisesRegex(ValueError, "unsupported-code"):
