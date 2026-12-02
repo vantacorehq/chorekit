@@ -3,8 +3,11 @@
 import csv
 import json
 import math
+import os
 import re
+import tempfile
 import time
+from pathlib import Path
 from datetime import datetime, timezone
 
 import requests
@@ -120,23 +123,56 @@ def convert(amount: float, data: dict, target: str) -> float:
         or rate <= 0
     ):
         raise ValueError(f"Invalid exchange rate for {target}")
-    return amount * rate
+    result = amount * rate
+    if not math.isfinite(result):
+        raise ValueError("converted amount is outside the finite numeric range")
+    return result
 
 
 def save_rates(data: dict, output_path: str, fmt: str = "json") -> None:
-    """Saves rates as JSON (with timestamp and source) or as a CSV table."""
-    if fmt == "csv":
-        with open(output_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(["currency", "rate"])
-            for currency, rate in sorted(data.get("rates", {}).items()):
-                writer.writerow([currency, rate])
-        return
+    """Atomically saves validated rates as JSON (with metadata) or CSV."""
+    if fmt not in ("json", "csv"):
+        raise ValueError("fmt must be 'json' or 'csv'")
+    if not isinstance(data, dict) or not isinstance(data.get("rates"), dict) or not data["rates"]:
+        raise ValueError("data must contain a non-empty rates mapping")
+    for currency, rate in data["rates"].items():
+        if (
+            not isinstance(currency, str)
+            or not CURRENCY_RE.fullmatch(currency)
+            or not isinstance(rate, (int, float))
+            or isinstance(rate, bool)
+            or not math.isfinite(rate)
+            or rate <= 0
+        ):
+            raise ValueError("data contains an invalid currency rate")
 
-    payload = {
-        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": SOURCE,
-        "data": data,
-    }
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=False)
+    output = Path(output_path).expanduser()
+    parent = output.parent.resolve(strict=True)
+    if not parent.is_dir():
+        raise NotADirectoryError(parent)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{output.name}.", suffix=".tmp", dir=parent
+    )
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as stream:
+            if fmt == "csv":
+                writer = csv.writer(stream)
+                writer.writerow(["currency", "rate"])
+                for currency, rate in sorted(data["rates"].items()):
+                    writer.writerow([currency, rate])
+            else:
+                payload = {
+                    "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "source": SOURCE,
+                    "data": data,
+                }
+                json.dump(payload, stream, indent=2, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, output)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
