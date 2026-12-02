@@ -134,8 +134,8 @@ def sort_folder(
             log(f"Could not inspect {item.name}: {error}")
             continue
         target_dir = folder / bucket
-        if target_dir.exists() and not target_dir.is_dir():
-            log(f"Could not create bucket {bucket}: a file already has that name")
+        if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+            log(f"Could not create bucket {bucket}: destination is not a real directory")
             continue
         target_path = unique_target_path(target_dir, item.name, reserved)
         reserved.add(target_path)
@@ -183,7 +183,10 @@ def sort_folder(
         stats[bucket] = stats.get(bucket, 0) + 1
         log(f"{move['from']} -> {move['to']}")
 
-    if not completed:
+    if not completed and not any(
+        (folder / move["to"]).exists() or (folder / move["to"]).is_symlink()
+        for move in planned
+    ):
         journal_path.unlink(missing_ok=True)
     return stats, completed
 
@@ -194,6 +197,8 @@ def undo_last_sort(folder: Path, log=print):
     if not folder.is_dir():
         raise NotADirectoryError(folder)
     log_path = folder / LOG_NAME
+    if log_path.is_symlink():
+        raise ValueError("Undo journal must not be a symlink")
     if not log_path.is_file():
         raise FileNotFoundError(f"No undo log found in {folder}")
 
