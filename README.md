@@ -75,7 +75,9 @@ The picture shows a demo folder with made-up file names and sizes. The exchange 
 ## Good to know
 
 - `sort` moves files, it does not copy them. Use `--dry-run` first on an important folder.
-- `sort` writes a log (`.chorekit_moves.json`) into the sorted folder. `undo` reverts only the last sort. Files that are gone, or whose original place is taken again, are skipped and reported.
+- `sort` writes an atomic recovery journal (`.chorekit_moves.json`) before moving files and updates it after each move. If interrupted, `undo` can restore moves that completed before the interruption.
+- A new sort is refused while an undo journal exists, so it cannot overwrite the previous recovery history. Undo validates every journal path and rejects traversal or symlinked parent paths.
+- Files that were deleted or whose original place is occupied are skipped and reported. Bucket symlinks are never followed.
 - With `--recursive`, files from subfolders are moved into the category folders of the target folder. Already sorted folders directly inside it (`Images`, `Documents`, `2026-03`, ...) are left alone.
 - `--by month` uses the file modification time.
 - `rates` retries connection errors, timeouts, HTTP 429 and HTTP 5xx. Other HTTP errors fail right away. It needs internet access and depends on the public API being available.
@@ -87,7 +89,7 @@ The picture shows a demo folder with made-up file names and sizes. The exchange 
 python -m unittest discover -s tests -t .
 ```
 
-36 tests cover sorting, undo, reports, rate fetching with retries (network calls are mocked) and the command line. Tested with Python 3.12.
+41 tests cover sorting, interrupted-run recovery, undo path validation, reports, rate fetching with retries (network calls are mocked) and the command line. Tested with Python 3.12.
 
 ## Project layout
 
