@@ -87,6 +87,7 @@ class FetchTests(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 fetch_exchange_rates("USD")
 
+    @mock.patch("chorekit.rates.requests.get")
     def test_api_error_payload_raises_value_error(self, get):
         get.return_value = fake_response(payload={"result": "error", "error-type": "unsupported-code"})
         with self.assertRaisesRegex(ValueError, "unsupported-code"):
