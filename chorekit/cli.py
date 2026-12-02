@@ -26,7 +26,11 @@ def cmd_sort(args) -> int:
         return 1
 
     print(f"Sorting files in: {folder}\n")
-    stats, _ = sort_folder(folder, dry_run=args.dry_run, recursive=args.recursive, by=args.by)
+    try:
+        stats, _ = sort_folder(folder, dry_run=args.dry_run, recursive=args.recursive, by=args.by)
+    except (OSError, ValueError) as error:
+        print(f"Could not sort folder: {error}", file=sys.stderr)
+        return 1
 
     print("\nSummary:")
     if not stats:
@@ -44,8 +48,8 @@ def cmd_undo(args) -> int:
         return 1
     try:
         restored, skipped = undo_last_sort(folder)
-    except FileNotFoundError as e:
-        print(e, file=sys.stderr)
+    except (FileNotFoundError, OSError, ValueError) as e:
+        print(f"Could not undo sort: {e}", file=sys.stderr)
         return 1
     print(f"\nRestored {restored} file(s), skipped {skipped}.")
     return 0 if skipped == 0 else 1
