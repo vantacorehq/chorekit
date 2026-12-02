@@ -122,6 +122,8 @@ class HelperTests(unittest.TestCase):
                 convert(amount, GOOD, "EUR")
         with self.assertRaises(ValueError):
             convert(100, {"rates": {"EUR": float("inf")}}, "EUR")
+        with self.assertRaises(ValueError):
+            convert(1e308, {"rates": {"EUR": 1e308}}, "EUR")
 
     def test_save_json_has_timestamp_source_and_data(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -130,6 +132,25 @@ class HelperTests(unittest.TestCase):
             saved = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(set(saved), {"fetched_at", "source", "data"})
         self.assertEqual(saved["data"]["rates"]["EUR"], 0.9)
+
+    def test_save_rates_rejects_invalid_format_and_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rates.json"
+            with self.assertRaises(ValueError):
+                save_rates(GOOD, str(path), "yaml")
+            with self.assertRaises(ValueError):
+                save_rates({"rates": {"EUR": float("nan")}}, str(path), "json")
+            self.assertFalse(path.exists())
+
+    @mock.patch("chorekit.rates.json.dump", side_effect=OSError("disk full"))
+    def test_failed_export_preserves_previous_file(self, _dump):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rates.json"
+            path.write_text("previous export", encoding="utf-8")
+            with self.assertRaises(OSError):
+                save_rates(GOOD, str(path), "json")
+            self.assertEqual(path.read_text(encoding="utf-8"), "previous export")
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
 
     def test_save_csv(self):
         with tempfile.TemporaryDirectory() as tmp:
