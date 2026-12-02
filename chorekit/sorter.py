@@ -90,9 +90,16 @@ def _safe_journal_path(root: Path, raw: object) -> Path:
     if LOG_NAME in posix.parts:
         raise ValueError("Undo journal cannot refer to its own manifest")
 
-    candidate = root.joinpath(*posix.parts)
-    resolved_parent = candidate.parent.resolve(strict=False)
     resolved_root = root.resolve(strict=True)
+    candidate = resolved_root
+    for part in posix.parts[:-1]:
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise ValueError(f"Undo journal path contains a symlinked parent: {raw!r}")
+        if candidate.exists() and not candidate.is_dir():
+            raise ValueError(f"Undo journal path has a non-directory parent: {raw!r}")
+    candidate = candidate / posix.parts[-1]
+    resolved_parent = candidate.parent.resolve(strict=False)
     if resolved_parent != resolved_root and resolved_root not in resolved_parent.parents:
         raise ValueError(f"Undo journal path escapes the selected folder: {raw!r}")
     return candidate
