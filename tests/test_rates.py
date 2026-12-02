@@ -76,6 +76,17 @@ class FetchTests(unittest.TestCase):
         get.assert_not_called()
 
     @mock.patch("chorekit.rates.requests.get")
+    def test_rejects_non_numeric_or_invalid_api_rates(self, get):
+        for payload in (
+            {"result": "success", "rates": {"EUR": float("nan")}},
+            {"result": "success", "rates": {"EUR": -1}},
+            {"result": "success", "rates": {"EURO": 1.0}},
+            {"result": "success", "rates": {"EUR": True}},
+        ):
+            get.return_value = fake_response(payload=payload)
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                fetch_exchange_rates("USD")
+
     def test_api_error_payload_raises_value_error(self, get):
         get.return_value = fake_response(payload={"result": "error", "error-type": "unsupported-code"})
         with self.assertRaisesRegex(ValueError, "unsupported-code"):
@@ -93,10 +104,23 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ZZZ"):
             filter_rates(GOOD, ["EUR", "zzz"])
 
+    def test_filter_rates_rejects_invalid_symbols_and_data(self):
+        with self.assertRaises(TypeError):
+            filter_rates(GOOD, "EUR")
+        with self.assertRaises(ValueError):
+            filter_rates(GOOD, ["EURO"])
+        with self.assertRaises(ValueError):
+            filter_rates({}, ["EUR"])
+
     def test_convert(self):
         self.assertAlmostEqual(convert(100, GOOD, "eur"), 90.0)
         with self.assertRaises(ValueError):
             convert(100, GOOD, "ZZZ")
+        for amount in (True, float("nan"), "100"):
+            with self.subTest(amount=amount), self.assertRaises(ValueError):
+                convert(amount, GOOD, "EUR")
+        with self.assertRaises(ValueError):
+            convert(100, {"rates": {"EUR": float("inf")}}, "EUR")
 
     def test_save_json_has_timestamp_source_and_data(self):
         with tempfile.TemporaryDirectory() as tmp:
