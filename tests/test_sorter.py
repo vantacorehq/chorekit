@@ -110,5 +110,76 @@ class SorterTests(unittest.TestCase):
             undo_last_sort(self.folder, log=quiet)
 
 
+    def test_existing_undo_journal_prevents_overwriting_history(self):
+        make_files(self.folder, ["first.pdf"])
+        sort_folder(self.folder, log=quiet)
+        journal_before = (self.folder / LOG_NAME).read_text(encoding="utf-8")
+        make_files(self.folder, ["second.pdf"])
+
+        with self.assertRaises(FileExistsError):
+            sort_folder(self.folder, log=quiet)
+
+        self.assertTrue((self.folder / "second.pdf").exists())
+        self.assertEqual((self.folder / LOG_NAME).read_text(encoding="utf-8"), journal_before)
+
+    def test_undo_rejects_path_traversal_in_journal(self):
+        outside = self.folder.parent / "chorekit-outside-sentinel.txt"
+        outside.write_text("keep", encoding="utf-8")
+        (self.folder / LOG_NAME).write_text(
+            '[{"from":"../chorekit-outside-sentinel.txt","to":"Documents/sentinel.txt","state":"moved"}]',
+            encoding="utf-8",
+        )
+
+        with self.assertRaises(ValueError):
+            undo_last_sort(self.folder, log=quiet)
+
+        self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
+        outside.unlink()
+
+    def test_undo_recovers_move_completed_before_journal_state_update(self):
+        target_dir = self.folder / "Documents"
+        target_dir.mkdir()
+        (target_dir / "a.pdf").write_text("payload", encoding="utf-8")
+        (self.folder / LOG_NAME).write_text(
+            '[{"from":"a.pdf","to":"Documents/a.pdf","state":"planned"}]',
+            encoding="utf-8",
+        )
+
+        restored, skipped = undo_last_sort(self.folder, log=quiet)
+
+        self.assertEqual((restored, skipped), (1, 0))
+        self.assertTrue((self.folder / "a.pdf").exists())
+        self.assertFalse((self.folder / LOG_NAME).exists())
+
+    def test_undo_ignores_plan_entries_that_were_never_moved(self):
+        (self.folder / LOG_NAME).write_text(
+            '[{"from":"a.pdf","to":"Documents/a.pdf","state":"planned"}]',
+            encoding="utf-8",
+        )
+
+        restored, skipped = undo_last_sort(self.folder, log=quiet)
+
+        self.assertEqual((restored, skipped), (0, 0))
+        self.assertFalse((self.folder / LOG_NAME).exists())
+
+    def test_sort_does_not_follow_bucket_symlinks(self):
+        outside = self.folder.parent / "chorekit-outside-bucket"
+        outside.mkdir()
+        (self.folder / "a.pdf").write_text("payload", encoding="utf-8")
+        try:
+            os.symlink(outside, self.folder / "Documents", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("directory symlinks are unavailable on this platform")
+
+        stats, moves = sort_folder(self.folder, log=quiet)
+
+        self.assertEqual(stats, {})
+        self.assertEqual(moves, [])
+        self.assertTrue((self.folder / "a.pdf").exists())
+        self.assertFalse(any(outside.iterdir()))
+        (self.folder / "Documents").unlink()
+        outside.rmdir()
+
+
 if __name__ == "__main__":
     unittest.main()
