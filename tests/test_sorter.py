@@ -122,6 +122,21 @@ class SorterTests(unittest.TestCase):
         self.assertTrue((self.folder / "second.pdf").exists())
         self.assertEqual((self.folder / LOG_NAME).read_text(encoding="utf-8"), journal_before)
 
+    def test_undo_rejects_symlinked_parent_inside_root(self):
+        (self.folder / "Documents").mkdir()
+        (self.folder / "Documents" / "sentinel.txt").write_text("keep", encoding="utf-8")
+        (self.folder / "alias").symlink_to("Documents", target_is_directory=True)
+        (self.folder / LOG_NAME).write_text(
+            '[{"from":"original.txt","to":"alias/sentinel.txt","state":"moved"}]',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "symlinked parent"):
+            undo_last_sort(self.folder, log=quiet)
+        self.assertEqual(
+            (self.folder / "Documents" / "sentinel.txt").read_text(encoding="utf-8"),
+            "keep",
+        )
+
     def test_undo_rejects_path_traversal_in_journal(self):
         outside = self.folder.parent / "chorekit-outside-sentinel.txt"
         outside.write_text("keep", encoding="utf-8")
