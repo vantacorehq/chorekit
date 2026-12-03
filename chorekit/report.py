@@ -3,6 +3,9 @@
 import csv
 import io
 import json
+import errno
+import os
+import tempfile
 from pathlib import Path
 
 from chorekit.categories import get_category
@@ -21,6 +24,11 @@ def human_size(num_bytes: int) -> str:
 
 def build_report(folder: Path, recursive: bool = False, top: int = 5) -> dict:
     """Collects statistics about the files of a folder."""
+    if not isinstance(top, int) or isinstance(top, bool) or top < 0:
+        raise ValueError("top must be a non-negative integer")
+    folder = Path(folder).expanduser().resolve(strict=True)
+    if not folder.is_dir():
+        raise NotADirectoryError(folder)
     paths = folder.rglob("*") if recursive else folder.iterdir()
     files = [p for p in paths if p.is_file() and p.name != LOG_NAME]
 
@@ -77,6 +85,37 @@ def render_csv(report: dict) -> str:
 
 def render_json(report: dict) -> str:
     return json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_report(text: str, output_path: str | Path) -> None:
+    """Atomically replace a report file without leaving partial output."""
+    output = Path(output_path).expanduser()
+    parent = output.parent.resolve(strict=True)
+    if not parent.is_dir():
+        raise NotADirectoryError(parent)
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{output.name}.", suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, output)
+        if os.name == "posix":
+            try:
+                directory_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError as error:
+                if error.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EBADF):
+                    raise
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 RENDERERS = {"md": render_markdown, "csv": render_csv, "json": render_json}
