@@ -8,7 +8,7 @@ import requests
 
 from chorekit import __version__
 from chorekit.rates import convert, fetch_exchange_rates, filter_rates, save_rates
-from chorekit.report import RENDERERS, build_report
+from chorekit.report import RENDERERS, build_report, write_report
 from chorekit.sorter import sort_folder, undo_last_sort
 
 
@@ -59,13 +59,17 @@ def cmd_report(args) -> int:
     folder = _folder_or_none(args.folder)
     if folder is None:
         return 1
-    report = build_report(folder, recursive=args.recursive, top=args.top)
-    text = RENDERERS[args.format](report)
-    if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
-        print(f"Report saved to: {args.output}")
-    else:
-        print(text, end="")
+    try:
+        report = build_report(folder, recursive=args.recursive, top=args.top)
+        text = RENDERERS[args.format](report)
+        if args.output:
+            write_report(text, args.output)
+            print(f"Report saved to: {args.output}")
+        else:
+            print(text, end="")
+    except (OSError, ValueError) as error:
+        print(f"Could not create report: {error}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -75,24 +79,33 @@ def cmd_rates(args) -> int:
         return 1
 
     print(f"Fetching exchange rates relative to {args.base.upper()}...")
+    output = args.output or f"exchange_rates.{args.format}"
     try:
         data = fetch_exchange_rates(args.base, retries=args.retries, backoff=args.backoff)
         if args.symbols:
             data = filter_rates(data, args.symbols.split(","))
         converted = convert(args.convert, data, args.to) if args.convert is not None else None
+        save_rates(data, output, args.format)
     except requests.RequestException as e:
         print(f"API request error: {e}", file=sys.stderr)
         return 1
-    except ValueError as e:
-        print(f"Data error: {e}", file=sys.stderr)
+    except (OSError, ValueError) as e:
+        print(f"Data or output error: {e}", file=sys.stderr)
         return 1
-
-    output = args.output or f"exchange_rates.{args.format}"
-    save_rates(data, output, args.format)
     print(f"Done! Got {len(data.get('rates', {}))} exchange rates, saved to: {output}")
     if converted is not None:
         print(f"{args.convert:g} {args.base.upper()} = {converted:.2f} {args.to.upper()}")
     return 0
+
+
+def _nonnegative_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer") from error
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be non-negative")
+    return parsed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -115,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("report", help="Report files and size per category")
     p.add_argument("folder", help="Path to the folder to analyze")
     p.add_argument("--recursive", action="store_true", help="Include subfolders")
-    p.add_argument("--top", type=int, default=5, help="How many largest files to list (default 5)")
+    p.add_argument("--top", type=_nonnegative_int, default=5, help="How many largest files to list (default 5)")
     p.add_argument("--format", choices=sorted(RENDERERS), default="md", help="md (default), csv or json")
     p.add_argument("--output", help="Write the report to this file instead of printing it")
     p.set_defaults(func=cmd_report)
