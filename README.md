@@ -80,7 +80,7 @@ The picture shows a demo folder with made-up file names and sizes. The exchange 
 - Files that were deleted or whose original place is occupied are skipped and reported. Bucket symlinks are never followed.
 - With `--recursive`, files from subfolders are moved into the category folders of the target folder. Already sorted folders directly inside it (`Images`, `Documents`, `2026-03`, ...) are left alone.
 - `--by month` uses the file modification time.
-- `rates` retries connection errors, timeouts, HTTP 429 and HTTP 5xx. Other HTTP errors fail right away. It needs internet access and depends on the public API being available.
+- `rates` retries connection errors, timeouts, HTTP 429 and HTTP 5xx with exponential backoff; other HTTP errors fail immediately. Every HTTP response is closed, including retry and error paths. The client validates the base currency, timeout, retry count and backoff before making a request, then checks the API result, rates table, currency codes and finite positive rate values. Invalid JSON or malformed API data is reported as an error rather than being written as a successful result. It needs internet access and depends on the public API being available.
 - The CSV report has the columns `category`, `files`, `bytes`. The JSON report also includes the largest files.
 
 ## Tests
