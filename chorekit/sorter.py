@@ -150,7 +150,7 @@ def sort_folder(
     for item in items:
         try:
             bucket = _bucket_name(item, by)
-        except OSError as error:
+        except (OSError, OverflowError, ValueError) as error:
             log(f"Could not inspect {item.name}: {error}")
             continue
         target_dir = folder / bucket
