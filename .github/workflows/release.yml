@@ -1,0 +1,38 @@
+name: Publish source release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build source archive and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME//\//-}"
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="chorekit-${version}/" --output="dist/chorekit-${version}.tar.gz" HEAD
+          sha256sum "dist/chorekit-${version}.tar.gz" > "dist/chorekit-${version}.tar.gz.sha256"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/chorekit-*.tar.gz
+            dist/chorekit-*.sha256
