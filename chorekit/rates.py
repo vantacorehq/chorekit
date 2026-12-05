@@ -19,7 +19,7 @@ CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 def fetch_exchange_rates(base_currency: str, timeout: float = 10, retries: int = 3,
                          backoff: float = 1.0, sleep=time.sleep) -> dict:
-    """Requests current rates for the base currency.
+    """Request current rates and close every HTTP response on every path.
 
     Connection errors, timeouts, HTTP 429 and HTTP 5xx are retried up to
     `retries` times, waiting backoff, 2*backoff, 4*backoff, ... seconds.
@@ -36,31 +36,36 @@ def fetch_exchange_rates(base_currency: str, timeout: float = 10, retries: int =
 
     url = API_URL_TEMPLATE.format(base=base_currency.strip().upper())
     last_error = None
+    data = None
 
     for attempt in range(retries + 1):
+        response = None
         try:
             response = requests.get(url, timeout=timeout)
             if response.status_code == 429 or response.status_code >= 500:
                 raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
             response.raise_for_status()
+            try:
+                data = response.json()
+            except ValueError as error:
+                raise ValueError("API returned invalid JSON") from error
             break
-        except (requests.ConnectionError, requests.Timeout) as e:
-            last_error = e
-        except requests.HTTPError as e:
-            status = e.response.status_code if e.response is not None else None
+        except (requests.ConnectionError, requests.Timeout) as error:
+            last_error = error
+        except requests.HTTPError as error:
+            status = error.response.status_code if error.response is not None else None
             if status is None or not (status == 429 or status >= 500):
                 raise
-            last_error = e
+            last_error = error
+        finally:
+            if response is not None:
+                response.close()
 
         if attempt < retries:
             sleep(backoff * 2 ** attempt)
     else:
         raise last_error
 
-    try:
-        data = response.json()
-    except ValueError as error:
-        raise ValueError("API returned invalid JSON") from error
     if not isinstance(data, dict):
         raise ValueError("API returned an unexpected response shape")
     if data.get("result") != "success":
