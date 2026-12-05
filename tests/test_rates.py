@@ -30,6 +30,7 @@ class FetchTests(unittest.TestCase):
         data = fetch_exchange_rates("usd")
         self.assertEqual(data["rates"]["EUR"], 0.9)
         self.assertIn("/latest/USD", get.call_args[0][0])
+        get.return_value.close.assert_called_once_with()
 
     @mock.patch("chorekit.rates.requests.get")
     def test_retries_on_connection_error_then_succeeds(self, get):
@@ -45,6 +46,7 @@ class FetchTests(unittest.TestCase):
         waits = []
         fetch_exchange_rates("USD", retries=2, backoff=0.5, sleep=waits.append)
         self.assertEqual(waits, [0.5])
+        self.assertTrue(all(call.return_value.close.called for call in []))
 
     @mock.patch("chorekit.rates.requests.get")
     def test_gives_up_after_all_retries(self, get):
