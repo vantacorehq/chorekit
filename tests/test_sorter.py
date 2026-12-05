@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from chorekit.categories import get_category
@@ -81,6 +82,19 @@ class SorterTests(unittest.TestCase):
         stats, _ = sort_folder(self.folder, by="month", log=quiet)
         self.assertEqual(stats, {"2026-03": 1})
         self.assertTrue((self.folder / "2026-03" / "a.pdf").exists())
+
+    def test_unrepresentable_file_timestamp_is_skipped_without_aborting_sort(self):
+        make_files(self.folder, ["bad.pdf", "good.jpg"])
+        with mock.patch(
+            "chorekit.sorter._bucket_name",
+            side_effect=[OverflowError("timestamp out of range"), "Images"],
+        ):
+            stats, moves = sort_folder(self.folder, log=quiet)
+
+        self.assertEqual(stats, {"Images": 1})
+        self.assertEqual(len(moves), 1)
+        self.assertTrue((self.folder / "bad.pdf").exists())
+        self.assertTrue((self.folder / "Images" / "good.jpg").exists())
 
     def test_unknown_mode_raises(self):
         with self.assertRaises(ValueError):
