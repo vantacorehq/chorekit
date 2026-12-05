@@ -12,6 +12,19 @@ from chorekit.categories import CATEGORY_FOLDERS, get_category
 LOG_NAME = ".chorekit_moves.json"
 
 
+class _DuplicateJournalKey(ValueError):
+    """Raised when a journal object repeats a field name."""
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJournalKey(f"duplicate journal key: {key!r}")
+        result[key] = value
+    return result
+
+
 def unique_target_path(target_dir: Path, filename: str, reserved: set[Path] | None = None) -> Path:
     """Choose a destination that is neither present nor reserved by this run."""
     reserved = reserved or set()
@@ -210,8 +223,11 @@ def undo_last_sort(folder: Path, log=print):
         raise FileNotFoundError(f"No undo log found in {folder}")
 
     try:
-        moves = json.loads(log_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        moves = json.loads(
+            log_path.read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_json_object,
+        )
+    except (OSError, ValueError) as error:
         raise ValueError(f"Cannot read undo journal: {error}") from error
     if not isinstance(moves, list):
         raise ValueError("Undo journal must contain a list of moves")
