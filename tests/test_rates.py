@@ -46,7 +46,9 @@ class FetchTests(unittest.TestCase):
         waits = []
         fetch_exchange_rates("USD", retries=2, backoff=0.5, sleep=waits.append)
         self.assertEqual(waits, [0.5])
-        self.assertTrue(all(call.return_value.close.called for call in []))
+        self.assertEqual(get.call_count, 2)
+        get.call_args_list[0].return_value.close.assert_called_once_with()
+        get.call_args_list[1].return_value.close.assert_called_once_with()
 
     @mock.patch("chorekit.rates.requests.get")
     def test_gives_up_after_all_retries(self, get):
