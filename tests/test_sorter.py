@@ -137,6 +137,22 @@ class SorterTests(unittest.TestCase):
             "keep",
         )
 
+    def test_undo_rejects_duplicate_journal_keys_without_moving_files(self):
+        target = self.folder / "Documents" / "a.pdf"
+        target.parent.mkdir()
+        target.write_text("payload", encoding="utf-8")
+        (self.folder / LOG_NAME).write_text(
+            '[{"from":"a.pdf","from":"renamed.pdf","to":"Documents/a.pdf","state":"moved"}]',
+            encoding="utf-8",
+        )
+
+        with self.assertRaisesRegex(ValueError, "duplicate journal key"):
+            undo_last_sort(self.folder, log=quiet)
+
+        self.assertEqual(target.read_text(encoding="utf-8"), "payload")
+        self.assertFalse((self.folder / "a.pdf").exists())
+        self.assertTrue((self.folder / LOG_NAME).exists())
+
     def test_undo_rejects_path_traversal_in_journal(self):
         outside = self.folder.parent / "chorekit-outside-sentinel.txt"
         outside.write_text("keep", encoding="utf-8")
