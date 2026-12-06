@@ -60,7 +60,9 @@ def _iter_files(folder: Path, recursive: bool):
         if not item.is_file() or item.name == LOG_NAME:
             continue
         relative = item.relative_to(folder)
-        if len(relative.parts) > 1 and _is_sorted_folder_name(relative.parts[0]):
+        # A sorted bucket can appear below an arbitrary user folder too.
+        # Skip files inside any bucket, not only buckets directly under root.
+        if any(_is_sorted_folder_name(part) for part in relative.parts[:-1]):
             continue
         yield item
 
