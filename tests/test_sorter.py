@@ -75,6 +75,14 @@ class SorterTests(unittest.TestCase):
         self.assertEqual(stats, {"Images": 1})
         self.assertTrue((self.folder / "Images" / "old.jpg").exists())
 
+    def test_recursive_skips_sorted_buckets_below_nested_folders(self):
+        make_files(self.folder, ["project/Images/already-sorted.jpg", "project/new.jpg"])
+        stats, moves = sort_folder(self.folder, recursive=True, log=quiet)
+        self.assertEqual(stats, {"Images": 1})
+        self.assertEqual(len(moves), 1)
+        self.assertTrue((self.folder / "project" / "Images" / "already-sorted.jpg").exists())
+        self.assertTrue((self.folder / "Images" / "new.jpg").exists())
+
     def test_sort_by_month(self):
         make_files(self.folder, ["a.pdf"])
         stamp = time.mktime((2026, 3, 15, 12, 0, 0, 0, 0, -1))
